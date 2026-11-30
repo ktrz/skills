@@ -3,7 +3,7 @@
 ## 1.5.0
 
 - **Task overview before any question** — Stage 2 now opens by showing the user an ASCII diagram of the components / flow the feature touches (what exists vs. what changes) and a glossary of the codebase terms the interview and plan will use. Shown always, even when the interview is skipped: the Stage 1 exploration findings previously reached only the model, so questions referenced identifiers the user had never seen.
-- **Explained interview questions** — each question must stand alone: identifiers defined on first use, what is being decided and why, and what concretely changes under each option, in full prose regardless of any terse output style.
+- **Explained interview questions** — each question must stand alone: every identifier defined in each question that uses it (the glossary is background, not a substitute), what is being decided and why, and what concretely changes under each option, in full prose regardless of any terse output style.
 - **Fix** — Stage 2 invoked `grill-me`, which is `disable-model-invocation` and only forwards to `grilling`; it now invokes `grilling` directly. Dropped the stale "one question at a time" claim (grilling asks a full round of numbered questions).
 
 ## 1.4.1
