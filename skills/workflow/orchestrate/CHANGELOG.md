@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3 - 2026-12-01
+
+- **Fix: the parent removes each hc child once its result is collected** - `references/runners/hc.md` told the parent never to `hc kill` or `hc rm` a child unasked, so every finished child terminal stayed alive. Now after a waiter exits 0 and the report is read, or, for an incomplete child (exit 2, 5, or stuck 124), the parent runs `hc kill <t>` first, then reads its screen and checks its changes, then runs `hc rm <t>`. Never a child still working or one another session started. Still never a new task for a finished child. Children that start hc helpers follow the same rule (`references/brief-template.md` rule 4), and `references/config.md` no longer lists killing children as a loosening.
+
 ## 0.5.2 - 2026-11-26
 
 - **Fix: a root session is a named tab in the existing space** - asked for a "root session", the parent used to guess: `hc run` parented to itself, `hc run --no-parent` (hidden from the app), `herd-tab --help` (opens an unnamed tab), a new space. `references/runners/hc.md` now says how: find the space for that work in `herdr-app ls`, then one `herdr-app do tab.new --space … --name … --folder … --argv … --task … --focus false`, the session named too (claude `-n`). No new space unless asked, never `herd-tab`, no brief or waiter. Children of a root stay hc children.
