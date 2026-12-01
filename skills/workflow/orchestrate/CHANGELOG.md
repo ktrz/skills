@@ -2,7 +2,7 @@
 
 ## 0.5.3 - 2026-12-01
 
-- **Fix: the parent removes each hc child once its result is collected** - `references/runners/hc.md` told the parent never to `hc kill` or `hc rm` a child unasked, so every finished child terminal stayed alive. Now after a waiter exits 0 and the report is read, or after an incomplete child (exit 2, 5, or stuck 124) is inspected and its changes checked, the parent runs `hc kill <t>` then `hc rm <t>`. Never a child still working or one another session started. Still never a new task for a finished child. Children that start hc helpers follow the same rule (`references/brief-template.md` rule 4), and `references/config.md` no longer lists killing children as a loosening.
+- **Fix: the parent removes each hc child once its result is collected** - `references/runners/hc.md` told the parent never to `hc kill` or `hc rm` a child unasked, so every finished child terminal stayed alive. Now after a waiter exits 0 and the report is read, or, for an incomplete child (exit 2, 5, or stuck 124), the parent runs `hc kill <t>` first, then reads its screen and checks its changes, then runs `hc rm <t>`. Never a child still working or one another session started. Still never a new task for a finished child. Children that start hc helpers follow the same rule (`references/brief-template.md` rule 4), and `references/config.md` no longer lists killing children as a loosening.
 
 ## 0.5.2 - 2026-11-26
 
