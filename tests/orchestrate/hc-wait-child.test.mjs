@@ -7,7 +7,9 @@
 //
 // Contract under test: the waiter ends only on a report whose last line is END,
 // child exit, blocked/error status, or max-seconds. Status idle/done/null alone
-// never ends it (pre-turn idle, done-with-backgrounded-work, opencode null).
+// never ends it (pre-turn idle, done-with-backgrounded-work, opencode null),
+// except idle at turn 0 for HC_WAIT_UNSENT seconds: the brief never got
+// submitted → exit 6.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -72,6 +74,28 @@ test("pre-turn idle (turn 0) does not end the wait; report END does", () => {
   const r = run([live("idle", 0), live("idle", 0), live("working", 0), live("done", 1, { _report: true })]);
   assert.equal(r.code, 0, r.out + r.err);
   assert.match(r.out, /kid done/);
+});
+
+test("idle at turn 0 past HC_WAIT_UNSENT → exit 6 with enter hint", () => {
+  const r = run([live("idle", 0)], { env: { HC_WAIT_UNSENT: "1", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 6, r.out + r.err);
+  assert.match(r.out, /hc keys kid enter/);
+});
+
+test("HC_WAIT_UNSENT=0 disables the unsent check", () => {
+  const r = run([live("idle", 0)], { max: "2", env: { HC_WAIT_UNSENT: "0", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 124, r.out + r.err);
+});
+
+test("idle at turn 1 (after a turn) never counts as unsent", () => {
+  const r = run([live("idle", 1)], { max: "2", env: { HC_WAIT_UNSENT: "1", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 124, r.out + r.err);
+});
+
+test("idle-at-turn-0 clock resets once the child works", () => {
+  const seq = [live("idle", 0), live("working", 0), live("idle", 0), live("working", 0), live("done", 1, { _report: true })];
+  const r = run(seq, { env: { HC_WAIT_UNSENT: "2", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 0, r.out + r.err);
 });
 
 test("done with no report (child backgrounded work) keeps waiting", () => {

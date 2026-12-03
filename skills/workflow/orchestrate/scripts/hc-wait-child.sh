@@ -13,6 +13,9 @@
 # stdout: one line `hc-wait-child: <child> <result> ...`
 # exit: 0 done (report ends in END) | 2 child exited, no END | 3 child unknown
 #       | 4 blocked (dialog: tell the user, `hc attach <child>`) | 5 error status
+#       | 6 never started: idle at turn 0 for HC_WAIT_UNSENT seconds (default 60),
+#         so the brief likely sits unsent in its input box (`hc read`, then
+#         `hc keys <child> enter`)
 #       | 124 max-seconds passed (default 1800, 0 = none) | 64 usage or jq missing
 #
 # A child whose turn ended on a question has status done and no END: only
@@ -23,14 +26,16 @@ child=${1:-}
 report=${2:-}
 max=${3:-1800}
 poll=${HC_WAIT_POLL:-10}
+unsent=${HC_WAIT_UNSENT:-60}
 
-if [[ -z "$child" || -z "$report" || ! "$max" =~ ^[0-9]+$ ]]; then
+if [[ -z "$child" || -z "$report" || ! "$max" =~ ^[0-9]+$ || ! "$unsent" =~ ^[0-9]+$ ]]; then
   echo "usage: hc-wait-child.sh <child> <report-path> [max-seconds]" >&2
   exit 64
 fi
 command -v jq >/dev/null 2>&1 || { echo "hc-wait-child: jq not found" >&2; exit 64; }
 
 start=$SECONDS
+idle0_since=""
 finish() { echo "hc-wait-child: $child $1"; exit "$2"; }
 # Cap a blocking duration by the seconds left before max (max=0: no cap).
 capped() {
@@ -64,6 +69,17 @@ while :; do
     blocked) finish "blocked (turn=$turn); tell the user: hc attach $child" 4 ;;
     error) finish "error status (turn=$turn); hc read $child --lines 80" 5 ;;
   esac
+
+  # Idle before its first turn: normal for a few seconds after launch, but one
+  # that stays there never got its brief submitted (seen with parallel launches).
+  if [[ "$status" == idle && "$turn" == 0 ]]; then
+    [[ -z "$idle0_since" ]] && idle0_since=$SECONDS
+    if (( unsent > 0 && SECONDS - idle0_since >= unsent )); then
+      finish "never started (idle at turn 0 for ${unsent}s): brief likely unsent; hc read $child --lines 20, then hc keys $child enter" 6
+    fi
+  else
+    idle0_since=""
+  fi
 
   if (( max > 0 && SECONDS - start >= max )); then
     finish "no END after ${max}s (status=$status turn=$turn); hc read $child --lines 40" 124

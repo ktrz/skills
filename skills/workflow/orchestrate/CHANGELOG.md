@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.4 - 2026-12-03
+
+- **Fix: an unsent hc brief gets Enter instead of a restart** - when several hc children launched in the same turn, each sat idle at turn 0 with its brief pasted but unsubmitted, and their waiters kept waiting until the 30-minute limit. `references/runners/hc.md` banned `hc keys` and said to have the user close the child. Now `scripts/hc-wait-child.sh` exits 6 once a child stays idle at turn 0 for `HC_WAIT_UNSENT` seconds (default 60, 0 = off), and the parent checks `hc read`, presses `hc keys <t> enter` once and starts the waiter again. Still unsent after that → kill, remove, fresh child. An empty input box means the send was lost: resend, never Enter. The same Enter applies to a correction left in the input box. `hc keys` stays banned for anything else, and `references/brief-template.md` rule 4 gives children that start hc helpers the same exception.
+- **Fix: child names are unique in `hc ls --all`** - hc accepts a duplicate name and resolves it to the newest terminal, so sends, waits and kills meant for the older one reach the wrong child. Names are now checked against finished terminals too.
+
 ## 0.5.3 - 2026-12-01
 
 - **Fix: the parent removes each hc child once its result is collected** - `references/runners/hc.md` told the parent never to `hc kill` or `hc rm` a child unasked, so every finished child terminal stayed alive. Now after a waiter exits 0 and the report is read, or, for an incomplete child (exit 2, 5, or stuck 124), the parent runs `hc kill <t>` first, then reads its screen and checks its changes, then runs `hc rm <t>`. Never a child still working or one another session started. Still never a new task for a finished child. Children that start hc helpers follow the same rule (`references/brief-template.md` rule 4), and `references/config.md` no longer lists killing children as a loosening.
