@@ -93,8 +93,11 @@ test("idle at turn 1 (after a turn) never counts as unsent", () => {
 });
 
 test("idle-at-turn-0 clock resets once the child works", () => {
-  const seq = [live("idle", 0), live("working", 0), live("idle", 0), live("working", 0), live("done", 1, { _report: true })];
-  const r = run(seq, { env: { HC_WAIT_UNSENT: "2", HC_WAIT_POLL: "1" } });
+  // Polls ~1 s apart while idle; working polls return at once (fake hc wait).
+  // Idle spans: t0–t1, then t2–t3. Without the reset, t3 − t0 = 3 hits the
+  // threshold and exits 6; with it, the second span is only 1 s.
+  const seq = [live("idle", 0), live("idle", 0), live("working", 0), live("idle", 0), live("idle", 0), live("done", 1, { _report: true })];
+  const r = run(seq, { env: { HC_WAIT_UNSENT: "3", HC_WAIT_POLL: "1" } });
   assert.equal(r.code, 0, r.out + r.err);
 });
 

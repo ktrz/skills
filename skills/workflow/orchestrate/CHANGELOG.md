@@ -2,7 +2,7 @@
 
 ## 0.5.4 - 2026-12-03
 
-- **Fix: an unsent hc brief gets Enter instead of a restart** - when several hc children launched in the same turn, each sat idle at turn 0 with its brief pasted but unsubmitted, and their waiters kept waiting until the 30-minute limit. `references/runners/hc.md` banned `hc keys` and said to have the user close the child. Now `scripts/hc-wait-child.sh` exits 6 once a child stays idle at turn 0 for `HC_WAIT_UNSENT` seconds (default 60, 0 = off), and the parent checks `hc read`, presses `hc keys <t> enter` once and starts the waiter again. Still unsent after that → kill, remove, fresh child. An empty input box means the send was lost: resend, never Enter. The same Enter applies to a correction left in the input box. `hc keys` stays banned for anything else, and `references/brief-template.md` rule 4 gives children that start hc helpers the same exception.
+- **Fix: an unsent hc brief gets Enter instead of a restart** - children launched in parallel sat idle at turn 0 with the brief pasted but unsubmitted, and their waiters ran to the 30-minute limit; `references/runners/hc.md` banned `hc keys`. Now `scripts/hc-wait-child.sh` exits 6 after `HC_WAIT_UNSENT` seconds idle at turn 0 (default 60, 0 = off). If `hc read` shows the brief still in the input box, the parent presses `hc keys <t> enter` once and waits again; still idle → fresh child; empty box → resend. Same for an unsent correction. `references/brief-template.md` rule 4 gives children the same exception.
 - **Fix: child names are unique in `hc ls --all`** - hc accepts a duplicate name and resolves it to the newest terminal, so sends, waits and kills meant for the older one reach the wrong child. Names are now checked against finished terminals too.
 
 ## 0.5.3 - 2026-12-01
