@@ -4,7 +4,7 @@ Each child runs in its own terminal, in the target harness's TUI. `hc` or the ta
 
 ## Launch
 
-Name: `a-z0-9_-`, 1–32 characters, unique in `hc ls` (`orch-tests-1`). New report path per dispatch. One command, in the harness's background mode (claude: `run_in_background`):
+Name: `a-z0-9_-`, 1–32 characters, unique in `hc ls --all` (`orch-tests-1`; hc resolves a duplicate name to the newest terminal). New report path per dispatch. One command, in the harness's background mode (claude: `run_in_background`):
 
 ```bash
 IFS= read -r -d '' brief <<'BRIEF'
@@ -19,7 +19,7 @@ hc run --bg --name <name> --cwd <dir> --label <k>=<v> ... -- <harness launch lin
 - Keep the `read` form: `"$(cat <<'BRIEF' …)"` runs backticked brief text as commands under macOS bash 3.2. The delimiter must not appear as a line anywhere in the brief (pasted logs or specs included), or the rest runs as commands: pick another word if it does.
 - Launch line: the harness file's, with no prompt. Quote every value. One `--label` per config `hc.labels` entry.
 - Trust or permission dialog → tell the user (`hc attach <t>`); no replacement, no pre-trust without their OK. Once answered: `hc send` refused → send the brief again, then start the waiter; waiter exit 4 → start it again. User declines → current harness, native, if the step doesn't need what was declined, else report it blocked.
-- Idle with the brief still in its input box → never started: tell the user to close it, start a fresh child.
+- **Unsent brief** (waiter exit 6; seen when several children launch in one turn): `hc get <t>` still `idle` at turn 0 and `hc read <t> --lines 20` shows the brief in the input box → `hc keys <t> enter` once. Then `working` or turn ≥ 1 → start the waiter again; still idle at turn 0 → `hc kill`, `hc rm`, a fresh child. Empty box → send the brief again (never Enter), then start the waiter.
 
 ## Root session
 
@@ -49,21 +49,23 @@ hc send orch-spike-1 'From the parent: the repo already ships @nx/oxlint/boundar
 ```
 
 - Single quotes; text with an apostrophe or backticks goes through `read`, delimiter rule as above.
-- One waiter per child. None running (after exit 4 or 124) → start it again after sending.
+- One waiter per child. None running (after exit 4, 6 or 124) → start it again after sending.
+- A correction `hc read` shows still in the input box after the turn ended → `hc keys <t> enter` once.
 - After exit 0, check the report reflects each correction (a child can finish before reading a late one). If not, the reminder names a new report path (`<report>.2`) for the update, and the waiter runs on that path: the old report's `END` would end it at once.
-- Never: a new task by send (new task = new child), `hc keys`, `hc interrupt`, `--force`.
+- Never: a new task by send (new task = new child), `hc keys` other than `enter` for text you sent that sits unsent, `hc interrupt`, `--force`.
 
 ## Wait and results
 
 `<skill dir>/scripts/hc-wait-child.sh <t> <report> [max-seconds]`, always in the background, one per child, all started in the same turn. Needs `jq`.
 
-| exit | meaning                             | next                                                                                                           |
-| ---- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| 0    | report's last line is `END`         | read it                                                                                                        |
-| 2, 5 | exited, or error, without `END`     | incomplete                                                                                                     |
-| 3    | unknown child                       | check `hc ls`                                                                                                  |
-| 4    | blocked by a dialog                 | Launch, dialog                                                                                                 |
-| 124  | no `END` after max (default 1800 s) | `hc read <t> --lines 40`: question → answer by `hc send`, wait again; working → wait again; stuck → incomplete |
+| exit | meaning                                                     | next                                                                                                           |
+| ---- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| 0    | report's last line is `END`                                 | read it                                                                                                        |
+| 2, 5 | exited, or error, without `END`                             | incomplete                                                                                                     |
+| 3    | unknown child                                               | check `hc ls`                                                                                                  |
+| 4    | blocked by a dialog                                         | Launch, dialog                                                                                                 |
+| 6    | idle at turn 0 for `HC_WAIT_UNSENT` s (default 60, 0 = off) | Launch, unsent brief                                                                                           |
+| 124  | no `END` after max (default 1800 s)                         | `hc read <t> --lines 40`: question → answer by `hc send`, wait again; working → wait again; stuck → incomplete |
 
 - Child status (idle, done, none) and hc notes are never completion. Never end your turn while waiters run (trusting notes once left a run idle ~8 h). Never sleep in the foreground.
 - Incomplete: `hc kill <t>`, then `hc read <t> --lines 80` and check what the child changed (`git status`, `git diff`, other effects), then `hc rm <t>`, then a fresh child for the remainder, split smaller, or report the failure.
