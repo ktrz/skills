@@ -19,7 +19,7 @@ hc run --bg --name <name> --cwd <dir> --label <k>=<v> ... -- <harness launch lin
 - Keep the `read` form: `"$(cat <<'BRIEF' …)"` runs backticked brief text as commands under macOS bash 3.2. The delimiter must not appear as a line anywhere in the brief (pasted logs or specs included), or the rest runs as commands: pick another word if it does.
 - Launch line: the harness file's, with no prompt. Quote every value. One `--label` per config `hc.labels` entry.
 - Trust or permission dialog → tell the user (`hc attach <t>`); no replacement, no pre-trust without their OK. Once answered: `hc send` refused → send the brief again, then start the waiter; waiter exit 4 → start it again. User declines → current harness, native, if the step doesn't need what was declined, else report it blocked.
-- **Unsent brief** (waiter exit 6; seen when several children launch in one turn): `hc get <t>` still `idle` at turn 0 and `hc read <t> --lines 20` shows the brief in the input box → `hc keys <t> enter` once. Then `working` or turn ≥ 1 → start the waiter again; still idle at turn 0 → `hc kill`, `hc rm`, a fresh child. Empty box → send the brief again, never Enter.
+- **Unsent brief** (waiter exit 6; seen when several children launch in one turn): `hc get <t>` still `idle` at turn 0 and `hc read <t> --lines 20` shows the brief in the input box → `hc keys <t> enter` once. Then `working` or turn ≥ 1 → start the waiter again; still idle at turn 0 → `hc kill`, `hc rm`, a fresh child. Empty box → send the brief again (never Enter), then start the waiter.
 
 ## Root session
 
