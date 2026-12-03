@@ -58,14 +58,14 @@ hc send orch-spike-1 'From the parent: the repo already ships @nx/oxlint/boundar
 
 `<skill dir>/scripts/hc-wait-child.sh <t> <report> [max-seconds]`, always in the background, one per child, all started in the same turn. Needs `jq`.
 
-| exit | meaning                             | next                                                                                                           |
-| ---- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| 0    | report's last line is `END`         | read it                                                                                                        |
-| 2, 5 | exited, or error, without `END`     | incomplete                                                                                                     |
-| 3    | unknown child                       | check `hc ls`                                                                                                  |
-| 4    | blocked by a dialog                 | Launch, dialog                                                                                                 |
-| 6    | idle at turn 0 for 60 s             | Launch, unsent brief                                                                                           |
-| 124  | no `END` after max (default 1800 s) | `hc read <t> --lines 40`: question → answer by `hc send`, wait again; working → wait again; stuck → incomplete |
+| exit | meaning                                                     | next                                                                                                           |
+| ---- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| 0    | report's last line is `END`                                 | read it                                                                                                        |
+| 2, 5 | exited, or error, without `END`                             | incomplete                                                                                                     |
+| 3    | unknown child                                               | check `hc ls`                                                                                                  |
+| 4    | blocked by a dialog                                         | Launch, dialog                                                                                                 |
+| 6    | idle at turn 0 for `HC_WAIT_UNSENT` s (default 60, 0 = off) | Launch, unsent brief                                                                                           |
+| 124  | no `END` after max (default 1800 s)                         | `hc read <t> --lines 40`: question → answer by `hc send`, wait again; working → wait again; stuck → incomplete |
 
 - Child status (idle, done, none) and hc notes are never completion. Never end your turn while waiters run (trusting notes once left a run idle ~8 h). Never sleep in the foreground.
 - Incomplete: `hc kill <t>`, then `hc read <t> --lines 80` and check what the child changed (`git status`, `git diff`, other effects), then `hc rm <t>`, then a fresh child for the remainder, split smaller, or report the failure.
