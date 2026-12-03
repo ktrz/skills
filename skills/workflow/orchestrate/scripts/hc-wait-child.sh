@@ -14,8 +14,8 @@
 # exit: 0 done (report ends in END) | 2 child exited, no END | 3 child unknown
 #       | 4 blocked (dialog: tell the user, `hc attach <child>`) | 5 error status
 #       | 6 never started: idle at turn 0 for HC_WAIT_UNSENT seconds (default 60),
-#         so the brief likely sits unsent in its input box (`hc read`; only if
-#         the brief is still there: `hc keys <child> enter`)
+#         so the brief likely sits unsent in its input box (still idle at
+#         turn 0 in `hc get` and brief shown by `hc read` → `hc keys <child> enter`)
 #       | 124 max-seconds passed (default 1800, 0 = none) | 64 usage or jq missing
 #
 # A child whose turn ended on a question has status done and no END: only
@@ -75,7 +75,7 @@ while :; do
   if [[ "$status" == idle && "$turn" == 0 ]]; then
     [[ -z "$idle0_since" ]] && idle0_since=$SECONDS
     if (( unsent > 0 && SECONDS - idle0_since >= unsent )); then
-      finish "never started (idle at turn 0 for ${unsent}s): brief likely unsent; hc read $child --lines 20, and only if the brief is still in its input box: hc keys $child enter" 6
+      finish "never started (idle at turn 0 for ${unsent}s): brief likely unsent; only if hc get $child still shows idle at turn 0 and hc read $child --lines 20 shows the brief in its input box: hc keys $child enter" 6
     fi
   else
     idle0_since=""
