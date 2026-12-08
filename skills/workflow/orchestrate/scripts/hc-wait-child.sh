@@ -13,6 +13,11 @@
 # covers a report written under another name or a turn ended on a question,
 # without trusting a short `done` while background work runs.
 #
+# A child that ends its turn on purpose while a background job runs (one that
+# wakes it on exit) makes its report's last line `WAITING <N>[s|m|h] <what>`
+# (no unit = minutes). Until N has passed since the report was last written,
+# the stopped clock stays at zero; after that the HC_WAIT_DONE countdown runs.
+#
 # stdout: one line `hc-wait-child: <child> <result> ...`
 # exit: 0 done (report ends in END) | 2 child exited, no END | 3 child unknown
 #       | 4 blocked (dialog: tell the user, `hc attach <child>`) | 5 error status
@@ -21,8 +26,10 @@
 #         turn 0 in `hc get` and brief shown by `hc read` → `hc keys <child> enter`)
 #       | 7 stopped, no END: status done (or idle after turn 0) on one turn for
 #         HC_WAIT_DONE seconds (default 300, 0 = off); the line names the report
-#         as missing or unfinished and lists files changed near it since the
-#         waiter started (a report under another name shows up there)
+#         as missing, unfinished or past its WAITING time, lists files changed
+#         near it since the waiter started (a report under another name shows
+#         up there) and, for a local terminal, processes still running under
+#         the child other than harness helpers (a long job shows up there)
 #       | 124 max-seconds passed (default 1800, 0 = none) | 64 usage or jq missing
 #
 # A child with null status (opencode) never counts as stopped: only END, exit
@@ -59,12 +66,67 @@ capped() {
 }
 # Last line with a non-space character, so trailing blank lines after END
 # still count (LF or CRLF: awk's NF counts a lone \r as a field).
-has_end() { [[ -f "$report" ]] && [[ "$(awk '/[^[:space:]]/ { l = $0 } END { print l }' "$report" | tr -d '[:space:]')" == END ]]; }
+last_line() { awk '/[^[:space:]]/ { l = $0 } END { print l }' "$report"; }
+has_end() { [[ -f "$report" ]] && [[ "$(last_line | tr -d '[:space:]')" == END ]]; }
+# Seconds left on a `WAITING <N>[s|m|h] <what>` last line, counted from the
+# report's mtime; fails when there is none, it is malformed or it has expired.
+waiting_left() {
+  local line n unit secs mtime left
+  [[ -f "$report" ]] || return 1
+  line=$(last_line)
+  [[ "$line" =~ ^[[:space:]]*WAITING[[:space:]]+([0-9]+)([smh]?)([[:space:]]|$) ]] || return 1
+  n=${BASH_REMATCH[1]}
+  unit=${BASH_REMATCH[2]:-m}
+  case "$unit" in
+    s) secs=$n ;;
+    h) secs=$(( n * 3600 )) ;;
+    *) secs=$(( n * 60 )) ;;
+  esac
+  # GNU stat first: BSD rejects -c, while GNU accepts -f as something else.
+  mtime=$(stat -c %Y "$report" 2>/dev/null || stat -f %m "$report" 2>/dev/null)
+  [[ "$mtime" =~ ^[0-9]+$ ]] || return 1
+  left=$(( mtime + secs - $(date +%s) ))
+  (( left > 0 )) || return 1
+  echo "$left"
+}
+# Harness processes and their own helpers, never a job the child started.
+helpers='(^|/)(claude|codex|agy|opencode|cursor-agent|agent|caffeinate)( |$)'
+# Leaf processes still running under a local child's terminal, minus helpers:
+# a render or test run the child is waiting on shows up here. Skipped for a
+# terminal on another machine, or one whose pid now names another program.
+busy_hint() {
+  local pid argv0 cmd found
+  pid=$(jq -r '.pid // empty' <<<"$json")
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 0
+  [[ -z "$(jq -r '.machine // empty' <<<"$json")" ]] || return 0
+  argv0=$(jq -r '.argv[0] // empty' <<<"$json")
+  cmd=$(ps -o command= -p "$pid" 2>/dev/null) || return 0
+  [[ -z "$argv0" || "$cmd" == *"$(basename "$argv0")"* ]] || return 0
+  found=$(ps -A -o pid=,ppid=,etime=,%cpu=,command= 2>/dev/null | awk -v root="$pid" -v skip="$helpers" '
+    { pp[$1] = $2; et[$1] = $3; cpu[$1] = $4; c = $0
+      sub(/^ *[0-9]+ +[0-9]+ +[^ ]+ +[^ ]+ +/, "", c); cmd[$1] = c; order[++n] = $1 }
+    END {
+      tree[root] = 1
+      do { grew = 0
+        for (i = 1; i <= n; i++) { p = order[i]
+          if (!(p in tree) && (pp[p] in tree)) { tree[p] = 1; grew = 1 } }
+      } while (grew)
+      for (i = 1; i <= n; i++) { p = order[i]; if (p != root && p in tree) parent[pp[p]] = 1 }
+      for (i = 1; i <= n; i++) { p = order[i]
+        if (p == root || !(p in tree) || (p in parent) || cmd[p] ~ skip) continue
+        printf "%s (%s, %s%% cpu), ", substr(cmd[p], 1, 60), et[p], cpu[p]
+        if (++k == 3) break }
+    }')
+  [[ -n "$found" ]] && printf '; still running under it: %s' "${found%, }"
+  return 0
+}
 # Why a stopped child has no END, plus files changed near the report since the
 # waiter started: a report written under another name shows up here.
 report_hint() {
   local dir mins found
-  if [[ -f "$report" ]]; then
+  if [[ -f "$report" && "$(last_line)" =~ ^[[:space:]]*WAITING ]]; then
+    printf 'report=%s says %s, past that time' "$report" "$(last_line | tr -d '\r')"
+  elif [[ -f "$report" ]]; then
     printf 'report=%s exists, last line not END' "$report"
   else
     printf 'no report at %s' "$report"
@@ -112,14 +174,15 @@ while :; do
   # Stopped on one turn with no END. A short `done` can mean background work
   # still running, so only a long one counts; a new turn or working resets it.
   if [[ "$status" == done || ( "$status" == idle && "$turn" != 0 ) ]]; then
-    if [[ -z "$stopped_since" || "$turn" != "$stopped_turn" ]]; then
+    # A new turn, or a live WAITING line, holds the clock at zero.
+    if [[ -z "$stopped_since" || "$turn" != "$stopped_turn" ]] || waiting_left >/dev/null; then
       stopped_since=$SECONDS
       stopped_turn=$turn
     fi
     if (( done_after > 0 && SECONDS - stopped_since >= done_after )); then
       # END may have landed while hc get ran, after the top-of-loop check.
       has_end && finish "done report=$report" 0
-      finish "stopped without END ($status at turn=$turn for ${done_after}s): $(report_hint); hc read $child --lines 40" 7
+      finish "stopped without END ($status at turn=$turn for ${done_after}s): $(report_hint)$(busy_hint); hc read $child --lines 40" 7
     fi
   else
     stopped_since=""

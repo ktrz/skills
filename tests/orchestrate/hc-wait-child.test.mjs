@@ -10,11 +10,12 @@
 // never ends it (pre-turn idle, done-with-backgrounded-work, opencode null),
 // except idle at turn 0 for HC_WAIT_UNSENT seconds: the brief never got
 // submitted → exit 6, and stopped (done, or idle after turn 0) on one turn for
-// HC_WAIT_DONE seconds with no END → exit 7 (misnamed report, question).
+// HC_WAIT_DONE seconds with no END → exit 7 (misnamed report, question). A
+// live `WAITING <N>[s|m|h] <what>` last line holds that clock at zero.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
@@ -222,6 +223,46 @@ test("END written during the poll that reaches HC_WAIT_DONE → exit 0, not 7", 
   const r = run([live("done", 1), live("done", 1, { _report: true })], { env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
   assert.equal(r.code, 0, r.out + r.err);
   assert.match(r.out, /kid done/);
+});
+
+test("live WAITING line holds the stopped clock: no exit 7", () => {
+  const r = run([live("done", 1)], { max: "3", prewrite: "started render\nWAITING 10m render of scene 3\n", env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 124, r.out + r.err);
+});
+
+test("expired WAITING line → exit 7 naming it", () => {
+  const r = run([live("done", 1)], { max: "10", prewrite: "WAITING 1s render\r\n", env: { HC_WAIT_DONE: "2", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 7, r.out + r.err);
+  assert.match(r.out, /says WAITING 1s render, past that time/);
+});
+
+test("malformed WAITING line (no duration) does not hold the clock", () => {
+  const r = run([live("done", 1)], { prewrite: "WAITING soon\n", env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 7, r.out + r.err);
+});
+
+test("exit 7 lists a job still running under a local child", () => {
+  const job = spawn("bash", ["-c", "sleep 30 & wait"], { stdio: "ignore" });
+  try {
+    const r = run([live("done", 1, { pid: job.pid, argv: ["bash"] })], { env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
+    assert.equal(r.code, 7, r.out + r.err);
+    assert.match(r.out, /still running under it: sleep 30 \(/);
+  } finally {
+    spawnSync("pkill", ["-P", String(job.pid)]);
+    job.kill();
+  }
+});
+
+test("no process hint for a terminal on another machine", () => {
+  const job = spawn("bash", ["-c", "sleep 30 & wait"], { stdio: "ignore" });
+  try {
+    const r = run([live("done", 1, { pid: job.pid, argv: ["bash"], machine: "box" })], { env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
+    assert.equal(r.code, 7, r.out + r.err);
+    assert.doesNotMatch(r.out, /still running/);
+  } finally {
+    spawnSync("pkill", ["-P", String(job.pid)]);
+    job.kill();
+  }
 });
 
 test("missing args → exit 64", () => {
