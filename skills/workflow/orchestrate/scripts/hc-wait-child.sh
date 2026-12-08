@@ -30,7 +30,8 @@
 #         near it since the waiter started (a report under another name shows
 #         up there) and, for a local terminal, processes still running under
 #         the child other than harness helpers (a long job shows up there)
-#       | 124 max-seconds passed (default 1800, 0 = none) | 64 usage or jq missing
+#       | 124 max-seconds passed (default 1800, 0 = none; the line notes a live
+#         WAITING hold, so the parent waits again instead of giving up) | 64 usage or jq missing
 #
 # A child with null status (opencode) never counts as stopped: only END, exit
 # or max-seconds end its wait, so keep a limit.
@@ -74,8 +75,8 @@ waiting_left() {
   local line n unit secs mtime left
   [[ -f "$report" ]] || return 1
   line=$(last_line)
-  [[ "$line" =~ ^[[:space:]]*WAITING[[:space:]]+([0-9]+)([smh]?)([[:space:]]|$) ]] || return 1
-  n=${BASH_REMATCH[1]}
+  [[ "$line" =~ ^[[:space:]]*WAITING[[:space:]]+([0-9]{1,6})([smh]?)([[:space:]]|$) ]] || return 1
+  n=$(( 10#${BASH_REMATCH[1]} )) # 08 would be read as octal
   unit=${BASH_REMATCH[2]:-m}
   case "$unit" in
     s) secs=$n ;;
@@ -189,7 +190,11 @@ while :; do
   fi
 
   if (( max > 0 && SECONDS - start >= max )); then
-    finish "no END after ${max}s (status=$status turn=$turn); hc read $child --lines 40" 124
+    hold=""
+    if left=$(waiting_left); then
+      hold="; report WAITING hold has $(( (left + 59) / 60 ))m left: the child is waiting on a job, start the waiter again"
+    fi
+    finish "no END after ${max}s (status=$status turn=$turn)$hold; hc read $child --lines 40" 124
   fi
 
   if [[ "$status" == working ]]; then

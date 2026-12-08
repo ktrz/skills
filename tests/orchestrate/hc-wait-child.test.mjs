@@ -236,6 +236,20 @@ test("expired WAITING line → exit 7 naming it", () => {
   assert.match(r.out, /says WAITING 1s render, past that time/);
 });
 
+test("WAITING durations with leading zeros are decimal, not octal", () => {
+  for (const [line, left] of [["WAITING 08m render", "8m"], ["WAITING 010m render", "10m"], ["WAITING 09s render", "1m"]]) {
+    const r = run([live("done", 1)], { max: "2", prewrite: line + "\n", env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
+    assert.equal(r.code, 124, line + ": " + r.out + r.err);
+    assert.match(r.out, new RegExp("WAITING hold has " + left + " left"), line);
+  }
+});
+
+test("exit 124 with no live WAITING hold says nothing about one", () => {
+  const r = run([live("done", 1)], { max: "1", prewrite: "partial\n" });
+  assert.equal(r.code, 124, r.out + r.err);
+  assert.doesNotMatch(r.out, /WAITING hold/);
+});
+
 test("malformed WAITING line (no duration) does not hold the clock", () => {
   const r = run([live("done", 1)], { prewrite: "WAITING soon\n", env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
   assert.equal(r.code, 7, r.out + r.err);
