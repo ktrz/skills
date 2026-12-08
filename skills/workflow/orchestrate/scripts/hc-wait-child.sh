@@ -57,8 +57,9 @@ capped() {
   fi
   echo "$want"
 }
-# Last non-blank line, so trailing blank lines after END still count.
-has_end() { [[ -f "$report" ]] && [[ "$(awk 'NF { l = $0 } END { print l }' "$report" | tr -d '[:space:]')" == END ]]; }
+# Last line with a non-space character, so trailing blank lines after END
+# still count (LF or CRLF: awk's NF counts a lone \r as a field).
+has_end() { [[ -f "$report" ]] && [[ "$(awk '/[^[:space:]]/ { l = $0 } END { print l }' "$report" | tr -d '[:space:]')" == END ]]; }
 # Why a stopped child has no END, plus files changed near the report since the
 # waiter started: a report written under another name shows up here.
 report_hint() {
@@ -116,6 +117,8 @@ while :; do
       stopped_turn=$turn
     fi
     if (( done_after > 0 && SECONDS - stopped_since >= done_after )); then
+      # END may have landed while hc get ran, after the top-of-loop check.
+      has_end && finish "done report=$report" 0
       finish "stopped without END ($status at turn=$turn for ${done_after}s): $(report_hint); hc read $child --lines 40" 7
     fi
   else

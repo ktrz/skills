@@ -211,6 +211,19 @@ test("END followed by blank lines counts as done", () => {
   assert.equal(r.code, 0, r.out + r.err);
 });
 
+test("END followed by CRLF blank lines counts as done", () => {
+  const r = run([live("done", 1)], { prewrite: "x\r\nEND\r\n\r\n" });
+  assert.equal(r.code, 0, r.out + r.err);
+});
+
+test("END written during the poll that reaches HC_WAIT_DONE → exit 0, not 7", () => {
+  // The second hc get writes the report: the top-of-loop check already ran,
+  // and this poll is the one where the stopped clock reaches the threshold.
+  const r = run([live("done", 1), live("done", 1, { _report: true })], { env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /kid done/);
+});
+
 test("missing args → exit 64", () => {
   const r = spawnSync("bash", [script, "kid"], { encoding: "utf8" });
   assert.equal(r.status, 64);
