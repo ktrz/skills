@@ -8,7 +8,10 @@
 #   - a fresh child shows `idle` (turn 0) before its first turn,
 #   - a child that backgrounds work ends its turn `done` before the report exists,
 #   - some harnesses (opencode) never report status (`null`).
-# Only the report, child exit, or a blocked/error status end the wait.
+# Status alone ends the wait only when the child has sat stopped (done, or
+# idle after turn 0) on one turn for HC_WAIT_DONE seconds with no END: that
+# covers a report written under another name or a turn ended on a question,
+# without trusting a short `done` while background work runs.
 #
 # stdout: one line `hc-wait-child: <child> <result> ...`
 # exit: 0 done (report ends in END) | 2 child exited, no END | 3 child unknown
@@ -16,10 +19,14 @@
 #       | 6 never started: idle at turn 0 for HC_WAIT_UNSENT seconds (default 60),
 #         so the brief likely sits unsent in its input box (still idle at
 #         turn 0 in `hc get` and brief shown by `hc read` → `hc keys <child> enter`)
+#       | 7 stopped, no END: status done (or idle after turn 0) on one turn for
+#         HC_WAIT_DONE seconds (default 300, 0 = off); the line names the report
+#         as missing or unfinished and lists files changed near it since the
+#         waiter started (a report under another name shows up there)
 #       | 124 max-seconds passed (default 1800, 0 = none) | 64 usage or jq missing
 #
-# A child whose turn ended on a question has status done and no END: only
-# max-seconds wakes the parent for it, so keep a limit.
+# A child with null status (opencode) never counts as stopped: only END, exit
+# or max-seconds end its wait, so keep a limit.
 set -uo pipefail
 
 child=${1:-}
@@ -27,8 +34,9 @@ report=${2:-}
 max=${3:-1800}
 poll=${HC_WAIT_POLL:-10}
 unsent=${HC_WAIT_UNSENT:-60}
+done_after=${HC_WAIT_DONE:-300}
 
-if [[ -z "$child" || -z "$report" || ! "$max" =~ ^[0-9]+$ || ! "$unsent" =~ ^[0-9]+$ ]]; then
+if [[ -z "$child" || -z "$report" || ! "$max" =~ ^[0-9]+$ || ! "$unsent" =~ ^[0-9]+$ || ! "$done_after" =~ ^[0-9]+$ ]]; then
   echo "usage: hc-wait-child.sh <child> <report-path> [max-seconds]" >&2
   exit 64
 fi
@@ -36,6 +44,8 @@ command -v jq >/dev/null 2>&1 || { echo "hc-wait-child: jq not found" >&2; exit 
 
 start=$SECONDS
 idle0_since=""
+stopped_since=""
+stopped_turn=""
 finish() { echo "hc-wait-child: $child $1"; exit "$2"; }
 # Cap a blocking duration by the seconds left before max (max=0: no cap).
 capped() {
@@ -47,7 +57,24 @@ capped() {
   fi
   echo "$want"
 }
-has_end() { [[ -f "$report" ]] && [[ "$(tail -n 1 "$report" | tr -d '[:space:]')" == END ]]; }
+# Last non-blank line, so trailing blank lines after END still count.
+has_end() { [[ -f "$report" ]] && [[ "$(awk 'NF { l = $0 } END { print l }' "$report" | tr -d '[:space:]')" == END ]]; }
+# Why a stopped child has no END, plus files changed near the report since the
+# waiter started: a report written under another name shows up here.
+report_hint() {
+  local dir mins found
+  if [[ -f "$report" ]]; then
+    printf 'report=%s exists, last line not END' "$report"
+  else
+    printf 'no report at %s' "$report"
+  fi
+  dir=$(dirname "$report")
+  [[ -d "$dir" ]] || return 0
+  mins=$(( (SECONDS - start) / 60 + 1 ))
+  found=$(find "$dir" -maxdepth 1 -type f -mmin "-$mins" ! -name "$(basename "$report")" 2>/dev/null | head -n 5 | tr '\n' ' ')
+  [[ -n "$found" ]] && printf '; changed near it: %s' "${found% }"
+  return 0
+}
 
 while :; do
   has_end && finish "done report=$report" 0
@@ -81,6 +108,20 @@ while :; do
     idle0_since=""
   fi
 
+  # Stopped on one turn with no END. A short `done` can mean background work
+  # still running, so only a long one counts; a new turn or working resets it.
+  if [[ "$status" == done || ( "$status" == idle && "$turn" != 0 ) ]]; then
+    if [[ -z "$stopped_since" || "$turn" != "$stopped_turn" ]]; then
+      stopped_since=$SECONDS
+      stopped_turn=$turn
+    fi
+    if (( done_after > 0 && SECONDS - stopped_since >= done_after )); then
+      finish "stopped without END ($status at turn=$turn for ${done_after}s): $(report_hint); hc read $child --lines 40" 7
+    fi
+  else
+    stopped_since=""
+  fi
+
   if (( max > 0 && SECONDS - start >= max )); then
     finish "no END after ${max}s (status=$status turn=$turn); hc read $child --lines 40" 124
   fi
@@ -91,7 +132,8 @@ while :; do
     hc wait "$child" --timeout "$(capped 180)" >/dev/null 2>&1 ||
       { (( max > 0 && SECONDS - start >= max )) || sleep "$(capped "$poll")"; }
   else
-    # idle/done/null: hc wait would return at once (or, for null, only on exit).
+    # idle/done/null: hc wait would return at once (or, for null, only on exit),
+    # so poll: the report or a new turn can still arrive.
     sleep "$(capped "$poll")"
   fi
 done
