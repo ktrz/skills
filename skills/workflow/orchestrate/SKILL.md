@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-version: 0.5.4
+version: 0.5.6
 disable-model-invocation: true
 description: >
   Delegation-heavy execution mode, invoked only via the /orchestrate slash command:

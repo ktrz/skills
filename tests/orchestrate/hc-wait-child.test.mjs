@@ -9,7 +9,8 @@
 // child exit, blocked/error status, or max-seconds. Status idle/done/null alone
 // never ends it (pre-turn idle, done-with-backgrounded-work, opencode null),
 // except idle at turn 0 for HC_WAIT_UNSENT seconds: the brief never got
-// submitted → exit 6.
+// submitted → exit 6, and done on one turn for HC_WAIT_DONE seconds with no
+// END → exit 7 (misnamed report, question, forgotten END).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -48,12 +49,13 @@ case "$1" in
 esac
 `;
 
-function run(seq, { max = "20", prewrite, env = {} } = {}) {
+function run(seq, { max = "20", prewrite, sidefile, env = {} } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "hc-wait-child-test-"));
   writeFileSync(path.join(dir, "hc"), FAKE_HC);
   chmodSync(path.join(dir, "hc"), 0o755);
   writeFileSync(path.join(dir, "seq"), seq.map((s) => (typeof s === "string" ? s : JSON.stringify(s))).join("\n") + "\n");
   if (prewrite !== undefined) writeFileSync(path.join(dir, "report.md"), prewrite);
+  if (sidefile !== undefined) writeFileSync(path.join(dir, sidefile), "report under another name\n");
   const r = spawnSync("bash", [script, "kid", path.join(dir, "report.md"), max], {
     encoding: "utf8",
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_HC_DIR: dir, HC_WAIT_POLL: "0", ...env },
@@ -173,9 +175,84 @@ test("failing hc wait falls back to a capped sleep and stops at max-seconds", ()
   assert.ok(Date.now() - t0 < 3500, `took ${Date.now() - t0} ms`);
 });
 
+test("done on one turn past HC_WAIT_DONE, misnamed report → exit 7 naming it", () => {
+  const r = run([live("done", 1)], { env: { HC_WAIT_DONE: "2", HC_WAIT_POLL: "1" }, sidefile: "apperror.md" });
+  assert.equal(r.code, 7, r.out + r.err);
+  assert.match(r.out, /no report at .*report\.md/);
+  assert.match(r.out, /changed near it: .*apperror\.md/);
+});
+
+test("done past HC_WAIT_DONE, unfinished report → exit 7", () => {
+  const r = run([live("done", 2)], { prewrite: "partial\n", env: { HC_WAIT_DONE: "2", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 7, r.out + r.err);
+  assert.match(r.out, /exists, last line not END/);
+});
+
+test("idle after turn 0 never counts as stopped", () => {
+  const r = run([live("idle", 2)], { max: "3", env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 124, r.out + r.err);
+});
+
+test("stopped clock resets on working, then a new turn", () => {
+  // Polls ~1 s apart. done@1 for t0–t2, then working, then done@2 from t3 to
+  // t6. Without the reset the span reaches 5 s near t5 and exits 7; with it the
+  // done@2 span stays under 5 s even with SECONDS' whole-second rounding.
+  const seq = [live("done", 1), live("done", 1), live("done", 1), live("working", 2), live("done", 2), live("done", 2), live("done", 2), live("done", 2, { _report: true })];
+  const r = run(seq, { env: { HC_WAIT_DONE: "5", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 0, r.out + r.err);
+});
+
+test("stopped clock resets on a new turn with no working poll between", () => {
+  // Polls ~1 s apart: done@1 t0–t4, done@2 t5–t7, report on t8. With the turn
+  // reset the done@2 span stays under 6 s; without it the span reaches 6 s by
+  // t7 and exits 7 before the report lands.
+  const seq = [...Array(5).fill(live("done", 1)), ...Array(3).fill(live("done", 2)), live("done", 2, { _report: true })];
+  const r = run(seq, { env: { HC_WAIT_DONE: "6", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 0, r.out + r.err);
+});
+
+test("status null never counts as stopped", () => {
+  const r = run([live(null, 1)], { max: "3", env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 124, r.out + r.err);
+});
+
+test("HC_WAIT_DONE=0 disables the stopped check", () => {
+  const r = run([live("done", 1)], { max: "2", env: { HC_WAIT_DONE: "0", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 124, r.out + r.err);
+});
+
+test("END followed by blank lines counts as done", () => {
+  const r = run([live("done", 1)], { prewrite: "x\nEND\n\n  \n" });
+  assert.equal(r.code, 0, r.out + r.err);
+});
+
+test("END followed by CRLF blank lines counts as done", () => {
+  const r = run([live("done", 1)], { prewrite: "x\r\nEND\r\n\r\n" });
+  assert.equal(r.code, 0, r.out + r.err);
+});
+
+test("END written during the poll that reaches HC_WAIT_DONE → exit 0, not 7", () => {
+  // The second hc get writes the report: the top-of-loop check already ran,
+  // and this poll is the one where the stopped clock reaches the threshold.
+  const r = run([live("done", 1), live("done", 1, { _report: true })], { env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /kid done/);
+});
+
 test("missing args → exit 64", () => {
   const r = spawnSync("bash", [script, "kid"], { encoding: "utf8" });
   assert.equal(r.status, 64);
+});
+
+test("non-numeric HC_WAIT_POLL → exit 64", () => {
+  const r = run([live("working", 1)], { env: { HC_WAIT_POLL: "fast" } });
+  assert.equal(r.code, 64, r.out + r.err);
+});
+
+test("leading-zero settings read as decimal (HC_WAIT_DONE=08)", () => {
+  const r = run([live("done", 1)], { env: { HC_WAIT_DONE: "08", HC_WAIT_POLL: "01" }, sidefile: "apperror.md" });
+  assert.equal(r.code, 7, r.out + r.err);
+  assert.match(r.out, /for 8s/);
 });
 
 import { readFileSync, existsSync } from "node:fs";

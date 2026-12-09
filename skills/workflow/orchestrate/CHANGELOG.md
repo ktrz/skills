@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.6 - 2026-12-09
+
+- **Fix: a child that stops without `END` wakes the parent in minutes, not hours** - an orchestrator child finished and wrote its report as `apperror.md` while its parent waited on `apperr.md`; `scripts/hc-wait-child.sh` ended only on `END` at the expected path, so the parent sat until max-seconds (2 h) and the user had to notice. Now the waiter exits 7 once the child has stayed `done` on one turn for `HC_WAIT_DONE` seconds (default 300, 0 = off) with no `END`. Its line says whether the report is missing or unfinished and lists up to five files changed near the report path (a hint), so a misnamed report usually shows up. A turn ended on a question, or a forgotten `END`, takes the same exit. Status is still never completion: a short `done` while background work runs, idle (any turn) and null status (opencode) don't count. `END` followed by blank lines (LF or CRLF) counts, and a report finished during the last status check exits 0, not 7. `references/runners/hc.md`: on exit 7 the parent reads the screen before accepting anything; a job still running → wait again (larger `HC_WAIT_DONE` for long ones); a differently named report only if it is this dispatch's.
+- **Children check their report's last line** - `references/brief-template.md`: after writing a file report, the child runs `tail -n 1 <report path>` and checks it prints `END`, catching a wrong path, a missing marker or text after it before the turn ends.
+
 ## 0.5.4 - 2026-12-03
 
 - **Fix: an unsent hc brief gets Enter instead of a restart** - children launched in parallel sat idle at turn 0 with the brief pasted but unsubmitted, and their waiters ran to the 30-minute limit; `references/runners/hc.md` banned `hc keys`. Now `scripts/hc-wait-child.sh` exits 6 after `HC_WAIT_UNSENT` seconds idle at turn 0 (default 60, 0 = off). If `hc read` shows the brief still in the input box, the parent presses `hc keys <t> enter` once and waits again; still idle → fresh child; empty box → resend. Same for an unsent correction. `references/brief-template.md` rule 4 gives children the same exception.
