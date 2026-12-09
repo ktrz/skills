@@ -38,10 +38,12 @@ poll=${HC_WAIT_POLL:-10}
 unsent=${HC_WAIT_UNSENT:-60}
 done_after=${HC_WAIT_DONE:-300}
 
-if [[ -z "$child" || -z "$report" || ! "$max" =~ ^[0-9]+$ || ! "$unsent" =~ ^[0-9]+$ || ! "$done_after" =~ ^[0-9]+$ ]]; then
+if [[ -z "$child" || -z "$report" || ! "$max" =~ ^[0-9]+$ || ! "$poll" =~ ^[0-9]+$ || ! "$unsent" =~ ^[0-9]+$ || ! "$done_after" =~ ^[0-9]+$ ]]; then
   echo "usage: hc-wait-child.sh <child> <report-path> [max-seconds]" >&2
   exit 64
 fi
+# Base 10: a leading zero (08, 010) would otherwise read as octal.
+max=$(( 10#$max )) poll=$(( 10#$poll )) unsent=$(( 10#$unsent )) done_after=$(( 10#$done_after ))
 command -v jq >/dev/null 2>&1 || { echo "hc-wait-child: jq not found" >&2; exit 64; }
 
 start=$SECONDS

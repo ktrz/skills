@@ -244,6 +244,17 @@ test("missing args → exit 64", () => {
   assert.equal(r.status, 64);
 });
 
+test("non-numeric HC_WAIT_POLL → exit 64", () => {
+  const r = run([live("working", 1)], { env: { HC_WAIT_POLL: "fast" } });
+  assert.equal(r.code, 64, r.out + r.err);
+});
+
+test("leading-zero settings read as decimal (HC_WAIT_DONE=08)", () => {
+  const r = run([live("done", 1)], { env: { HC_WAIT_DONE: "08", HC_WAIT_POLL: "01" }, sidefile: "apperror.md" });
+  assert.equal(r.code, 7, r.out + r.err);
+  assert.match(r.out, /for 8s/);
+});
+
 import { readFileSync, existsSync } from "node:fs";
 function require_waits(dir) {
   const p = path.join(dir, "waits");
