@@ -190,10 +190,11 @@ test("idle after turn 0 past HC_WAIT_DONE, unfinished report → exit 7", () => 
 });
 
 test("stopped clock resets on a new turn", () => {
-  // Polls ~1 s apart. done@1 for t0–t2, then working, then done@2 from t3.
-  // Without the reset the done span reaches 3 s at t3 and exits 7.
-  const seq = [live("done", 1), live("done", 1), live("done", 1), live("working", 2), live("done", 2), live("done", 2, { _report: true })];
-  const r = run(seq, { env: { HC_WAIT_DONE: "3", HC_WAIT_POLL: "1" } });
+  // Polls ~1 s apart. done@1 for t0–t2, then working, then done@2 from t3 to
+  // t6. Without the reset the span reaches 5 s near t5 and exits 7; with it the
+  // done@2 span stays under 5 s even with SECONDS' whole-second rounding.
+  const seq = [live("done", 1), live("done", 1), live("done", 1), live("working", 2), live("done", 2), live("done", 2), live("done", 2), live("done", 2, { _report: true })];
+  const r = run(seq, { env: { HC_WAIT_DONE: "5", HC_WAIT_POLL: "1" } });
   assert.equal(r.code, 0, r.out + r.err);
 });
 
@@ -248,6 +249,38 @@ test("exit 124 with no live WAITING hold says nothing about one", () => {
   const r = run([live("done", 1)], { max: "1", prewrite: "partial\n" });
   assert.equal(r.code, 124, r.out + r.err);
   assert.doesNotMatch(r.out, /WAITING hold/);
+});
+
+test("leading-zero settings are decimal: no arithmetic errors", () => {
+  const r = run([live("done", 1)], { max: "02", env: { HC_WAIT_DONE: "08", HC_WAIT_UNSENT: "09", HC_WAIT_POLL: "01" } });
+  assert.equal(r.code, 124, r.out + r.err);
+  assert.doesNotMatch(r.err, /value too great|syntax error/);
+});
+
+test("non-numeric HC_WAIT_POLL → exit 64", () => {
+  const r = run([live("done", 1)], { env: { HC_WAIT_POLL: "fast" } });
+  assert.equal(r.code, 64, r.out + r.err);
+});
+
+test("HC_WAIT_DONE grace starts when the WAITING hold ends, not at the last poll before", () => {
+  // Polls 3 s apart, hold 2 s, grace 3 s. Counting from the poll before expiry
+  // exits at ~3 s; counting from the hold's end needs at least 5 s.
+  const t0 = Date.now();
+  const r = run([live("done", 1)], { prewrite: "WAITING 2s render\n", env: { HC_WAIT_DONE: "3", HC_WAIT_POLL: "3" } });
+  assert.equal(r.code, 7, r.out + r.err);
+  assert.ok(Date.now() - t0 >= 4500, `exit 7 after ${Date.now() - t0} ms`);
+});
+
+test("exit 124 lists a job still running under a local child", () => {
+  const job = spawn("bash", ["-c", "sleep 30 & wait"], { stdio: "ignore" });
+  try {
+    const r = run([live("done", 1, { pid: job.pid, argv: ["bash"] })], { max: "1", prewrite: "WAITING 1s render\n" });
+    assert.equal(r.code, 124, r.out + r.err);
+    assert.match(r.out, /still running under it: sleep 30 \(/);
+  } finally {
+    spawnSync("pkill", ["-P", String(job.pid)]);
+    job.kill();
+  }
 });
 
 test("malformed WAITING line (no duration) does not hold the clock", () => {

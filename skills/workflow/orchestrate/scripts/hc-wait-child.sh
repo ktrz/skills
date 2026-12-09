@@ -27,11 +27,11 @@
 #       | 7 stopped, no END: status done (or idle after turn 0) on one turn for
 #         HC_WAIT_DONE seconds (default 300, 0 = off); the line names the report
 #         as missing, unfinished or past its WAITING time, lists files changed
-#         near it since the waiter started (a report under another name shows
-#         up there) and, for a local terminal, processes still running under
+#         near it since the waiter started (up to 5, so a report under another
+#         name usually shows up there; a hint, not a guarantee) and, for a local terminal, processes still running under
 #         the child other than harness helpers (a long job shows up there)
-#       | 124 max-seconds passed (default 1800, 0 = none; the line notes a live
-#         WAITING hold, so the parent waits again instead of giving up) | 64 usage or jq missing
+#       | 124 max-seconds passed (default 1800, 0 = none); the line notes a live
+#         WAITING hold, else the report state as for 7, plus running jobs as for 7 | 64 usage or jq missing
 #
 # A child with null status (opencode) never counts as stopped: only END, exit
 # or max-seconds end its wait, so keep a limit.
@@ -44,10 +44,12 @@ poll=${HC_WAIT_POLL:-10}
 unsent=${HC_WAIT_UNSENT:-60}
 done_after=${HC_WAIT_DONE:-300}
 
-if [[ -z "$child" || -z "$report" || ! "$max" =~ ^[0-9]+$ || ! "$unsent" =~ ^[0-9]+$ || ! "$done_after" =~ ^[0-9]+$ ]]; then
+if [[ -z "$child" || -z "$report" || ! "$max" =~ ^[0-9]+$ || ! "$poll" =~ ^[0-9]+$ || ! "$unsent" =~ ^[0-9]+$ || ! "$done_after" =~ ^[0-9]+$ ]]; then
   echo "usage: hc-wait-child.sh <child> <report-path> [max-seconds]" >&2
   exit 64
 fi
+# Base 10: bash arithmetic reads 08 as bad octal and 010 as 8.
+max=$(( 10#$max )) poll=$(( 10#$poll )) unsent=$(( 10#$unsent )) done_after=$(( 10#$done_after ))
 command -v jq >/dev/null 2>&1 || { echo "hc-wait-child: jq not found" >&2; exit 64; }
 
 start=$SECONDS
@@ -175,10 +177,14 @@ while :; do
   # Stopped on one turn with no END. A short `done` can mean background work
   # still running, so only a long one counts; a new turn or working resets it.
   if [[ "$status" == done || ( "$status" == idle && "$turn" != 0 ) ]]; then
-    # A new turn, or a live WAITING line, holds the clock at zero.
-    if [[ -z "$stopped_since" || "$turn" != "$stopped_turn" ]] || waiting_left >/dev/null; then
+    if [[ -z "$stopped_since" || "$turn" != "$stopped_turn" ]]; then
       stopped_since=$SECONDS
       stopped_turn=$turn
+    fi
+    # A live WAITING line starts the clock at the hold's end, so the grace
+    # period runs after the hold, not from the last poll before it expired.
+    if left=$(waiting_left) && (( SECONDS + left > stopped_since )); then
+      stopped_since=$(( SECONDS + left ))
     fi
     if (( done_after > 0 && SECONDS - stopped_since >= done_after )); then
       # END may have landed while hc get ran, after the top-of-loop check.
@@ -190,11 +196,12 @@ while :; do
   fi
 
   if (( max > 0 && SECONDS - start >= max )); then
-    hold=""
     if left=$(waiting_left); then
-      hold="; report WAITING hold has $(( (left + 59) / 60 ))m left: the child is waiting on a job, start the waiter again"
+      hint="report WAITING hold has $(( (left + 59) / 60 ))m left: the child is waiting on a job, start the waiter again"
+    else
+      hint=$(report_hint)
     fi
-    finish "no END after ${max}s (status=$status turn=$turn)$hold; hc read $child --lines 40" 124
+    finish "no END after ${max}s (status=$status turn=$turn): $hint$(busy_hint); hc read $child --lines 40" 124
   fi
 
   if [[ "$status" == working ]]; then
