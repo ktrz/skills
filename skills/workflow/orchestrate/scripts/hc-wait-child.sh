@@ -71,13 +71,15 @@ capped() {
 # still count (LF or CRLF: awk's NF counts a lone \r as a field).
 last_line() { awk '/[^[:space:]]/ { l = $0 } END { print l }' "$report"; }
 has_end() { [[ -f "$report" ]] && [[ "$(last_line | tr -d '[:space:]')" == END ]]; }
+# A well-formed WAITING line: duration (up to 6 digits) and optional unit.
+waiting_re='^[[:space:]]*WAITING[[:space:]]+([0-9]{1,6})([smh]?)([[:space:]]|$)'
 # Seconds left on a `WAITING <N>[s|m|h] <what>` last line, counted from the
 # report's mtime; fails when there is none, it is malformed or it has expired.
 waiting_left() {
   local line n unit secs mtime left
   [[ -f "$report" ]] || return 1
   line=$(last_line)
-  [[ "$line" =~ ^[[:space:]]*WAITING[[:space:]]+([0-9]{1,6})([smh]?)([[:space:]]|$) ]] || return 1
+  [[ "$line" =~ $waiting_re ]] || return 1
   n=$(( 10#${BASH_REMATCH[1]} )) # 08 would be read as octal
   unit=${BASH_REMATCH[2]:-m}
   case "$unit" in
@@ -127,7 +129,7 @@ busy_hint() {
 # waiter started: a report written under another name shows up here.
 report_hint() {
   local dir mins found
-  if [[ -f "$report" && "$(last_line)" =~ ^[[:space:]]*WAITING ]]; then
+  if [[ -f "$report" && "$(last_line)" =~ $waiting_re ]]; then
     printf 'report=%s says %s, past that time' "$report" "$(last_line | tr -d '\r')"
   elif [[ -f "$report" ]]; then
     printf 'report=%s exists, last line not END' "$report"

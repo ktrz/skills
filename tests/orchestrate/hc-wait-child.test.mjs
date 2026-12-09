@@ -295,6 +295,8 @@ test("exit 124 lists a job still running under a local child", () => {
 test("malformed WAITING line (no duration) does not hold the clock", () => {
   const r = run([live("done", 1)], { prewrite: "WAITING soon\n", env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
   assert.equal(r.code, 7, r.out + r.err);
+  assert.match(r.out, /exists, last line not END/);
+  assert.doesNotMatch(r.out, /past that time/);
 });
 
 test("exit 7 lists a job still running under a local child", () => {
