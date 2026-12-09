@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-version: 0.5.7
+version: 0.5.8
 disable-model-invocation: true
 description: >
   Delegation-heavy execution mode, invoked only via the /orchestrate slash command:
@@ -32,7 +32,7 @@ Every rule below serves this. Where no rule covers a case, choose what keeps the
 - **Precedence** (the only statement of it): a request naming a harness, model or effort beats config; config beats these defaults.
 - **Harness:** the current one (known from the system prompt). Overrides, strongest first: request, matching config route, the tier's pinned harness, config `harness`.
 - **Runner:** `native` (the harness's subagent tool). `hc` when config sets `runner: hc` or the child's harness isn't yours.
-- **Model:** the first tier entry the target harness's alias table supports. Judgment on content (text, copy, tone, a vibe check) uses `gemini-4-neon` in place of `gemini-4-carbon`; Carbon stays for other judgment calls. A requested model the target can't run → the first installed harness (claude, codex, opencode, cursor-agent, agy) that has it.
+- **Model:** the first tier entry the target harness supports (its alias table, or for opencode its `opencode models` list). Judgment on content (text, copy, tone, a vibe check) uses `gemini-4-neon` in place of `gemini-4-carbon`; Carbon stays for other judgment calls. A requested model the target can't run → the first installed harness (claude, codex, opencode, cursor-agent, agy) that has it.
 - **Effort:** the tier word, translated by the harness file. Unsupported level → the nearest supported one, reported.
 - **Root session** (the user asks for one: "root session", "root Herdr session"): not a child, so no runner, tier, brief or waiter. One named tab in the existing space for that work, made with `herdr-app`: `references/runners/hc.md`, Root session. Its own children stay ordinary children.
 - **Fallbacks**, named in the child's report: no model matches → the harness default model; target harness or `hc` missing → current harness, native, next tier model it supports.

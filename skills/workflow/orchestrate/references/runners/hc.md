@@ -38,6 +38,7 @@ herdr-app do tab.new --space '<space id>' --name '<name>' --folder '<dir>' \
 - **Folder:** that work's worktree if it has one, else the repo's main checkout. **Task:** what the user asked that session to do, in their words. It is the session's first message. Start it with `/orchestrate` only if the user asks for that. The session inherits nothing from you: add only facts it cannot work without (ticket key, paths), never instructions of your own.
 - `--focus false` unless the user asked to be taken there. It prints the new tab and terminal ids. Then `herdr-app ls` to confirm one new named tab in that space, and tell the user its name and space. Nothing to wait on: it is the user's session.
 - Never `herd-tab` (even `--help` opens an unnamed tab). Never run a window command to learn what it does: `herdr-app commands` and `herdr-app --skill` are the read-only docs.
+- A harness file with a `## Root session` section (opencode) replaces the `tab.new` line above with its own steps; the rest of this section still applies.
 - A root's own children are still hc children (Launch above): named, parented, no tab each.
 
 ## Correct a running child
