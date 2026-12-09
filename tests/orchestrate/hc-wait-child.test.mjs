@@ -189,12 +189,21 @@ test("idle after turn 0 past HC_WAIT_DONE, unfinished report → exit 7", () => 
   assert.match(r.out, /exists, last line not END/);
 });
 
-test("stopped clock resets on a new turn", () => {
+test("stopped clock resets on working, then a new turn", () => {
   // Polls ~1 s apart. done@1 for t0–t2, then working, then done@2 from t3 to
   // t6. Without the reset the span reaches 5 s near t5 and exits 7; with it the
   // done@2 span stays under 5 s even with SECONDS' whole-second rounding.
   const seq = [live("done", 1), live("done", 1), live("done", 1), live("working", 2), live("done", 2), live("done", 2), live("done", 2), live("done", 2, { _report: true })];
   const r = run(seq, { env: { HC_WAIT_DONE: "5", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 0, r.out + r.err);
+});
+
+test("stopped clock resets on a new turn with no working poll between", () => {
+  // Polls ~1 s apart: done@1 t0–t4, done@2 t5–t7, report on t8. With the turn
+  // reset the done@2 span stays under 6 s; without it the span reaches 6 s by
+  // t7 and exits 7 before the report lands.
+  const seq = [...Array(5).fill(live("done", 1)), ...Array(3).fill(live("done", 2)), live("done", 2, { _report: true })];
+  const r = run(seq, { env: { HC_WAIT_DONE: "6", HC_WAIT_POLL: "1" } });
   assert.equal(r.code, 0, r.out + r.err);
 });
 

@@ -27,7 +27,7 @@
 #       | 7 stopped, no END: status done (or idle after turn 0) on one turn for
 #         HC_WAIT_DONE seconds (default 300, 0 = off); the line names the report
 #         as missing, unfinished or past its WAITING time, lists files changed
-#         near it since the waiter started (up to 5, so a report under another
+#         near it around the wait (minutes, rounded up; up to 5, so a report under another
 #         name usually shows up there; a hint, not a guarantee) and, for a local terminal, processes still running under
 #         the child other than harness helpers (a long job shows up there)
 #       | 124 max-seconds passed (default 1800, 0 = none); the line notes a live
