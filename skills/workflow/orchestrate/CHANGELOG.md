@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.7 - 2026-12-09
+
+- **Fix: content judgment on agy uses `gemini-4-neon`, not `gemini-4-carbon`** - a content vibe check sent to an agy judgment child ran on Carbon; judging text, copy or tone doesn't need Carbon's long-horizon depth, and earlier agy content reviews used Neon. `SKILL.md` Routing: judgment on content takes `gemini-4-neon` in place of Carbon. The judgment tier keeps `gemini-4-carbon` for other judgment calls.
+
 ## 0.5.6 - 2026-12-09
 
 - **Fix: a child that stops without `END` wakes the parent in minutes, not hours** - an orchestrator child finished and wrote its report as `apperror.md` while its parent waited on `apperr.md`; `scripts/hc-wait-child.sh` ended only on `END` at the expected path, so the parent sat until max-seconds (2 h) and the user had to notice. Now the waiter exits 7 once the child has stayed `done` on one turn for `HC_WAIT_DONE` seconds (default 300, 0 = off) with no `END`. Its line says whether the report is missing or unfinished and lists up to five files changed near the report path (a hint), so a misnamed report usually shows up. A turn ended on a question, or a forgotten `END`, takes the same exit. Status is still never completion: a short `done` while background work runs, idle (any turn) and null status (opencode) don't count. `END` followed by blank lines (LF or CRLF) counts, and a report finished during the last status check exits 0, not 7. `references/runners/hc.md`: on exit 7 the parent reads the screen before accepting anything; a job still running → wait again (larger `HC_WAIT_DONE` for long ones); a differently named report only if it is this dispatch's.
