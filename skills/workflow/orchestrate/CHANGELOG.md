@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.8 - 2026-12-09
+
+- **Fix: an opencode root session starts, on a chosen model** - asked for an opencode root session, `herdr-app tab.new --task` passed the message as a positional arg, which opencode read as a directory ("No directory or command named …"), leaving a bare shell; `--prompt` instead ran on opencode's built-in free default ("Model unavailable: opencode/…-free") because the TUI submits it before loading config. `references/harnesses/opencode.md` gets a Root session section (checked live on v2.5.0): create the session with `opencode api --standalone POST /api/session` carrying its id, model and folder, open the tab with `--standalone --session <id>` and no task, then `hc send --if idle` the first message, retried while it exits 10. Model: the user's, else the opencode config's `model`, else the judgment tier, named in the confirmation. `references/runners/hc.md` Root session defers to a harness file that has one.
+- **Fix: opencode models resolve against `opencode models`, any provider** - the alias table mapped `gpt-*` to `openai/` and `gemini-*` to `google/`, so models served through a gateway such as `opencode-go/` never matched and routing skipped straight to `grok-4.7`. A short name now matches any listed provider, a direct provider beating a gateway; free and contributor IDs only when named; never a same-family smaller model in place of a missing one.
+
 ## 0.5.7 - 2026-12-09
 
 - **Fix: content judgment on agy uses `gemini-4-neon`, not `gemini-4-carbon`** - a content vibe check sent to an agy judgment child ran on Carbon; judging text, copy or tone doesn't need Carbon's long-horizon depth, and earlier agy content reviews used Neon. `SKILL.md` Routing: judgment on content takes `gemini-4-neon` in place of Carbon. The judgment tier keeps `gemini-4-carbon` for other judgment calls.
