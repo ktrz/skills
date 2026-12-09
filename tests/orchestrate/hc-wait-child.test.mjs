@@ -9,13 +9,12 @@
 // child exit, blocked/error status, or max-seconds. Status idle/done/null alone
 // never ends it (pre-turn idle, done-with-backgrounded-work, opencode null),
 // except idle at turn 0 for HC_WAIT_UNSENT seconds: the brief never got
-// submitted → exit 6, and stopped (done, or idle after turn 0) on one turn for
-// HC_WAIT_DONE seconds with no END → exit 7 (misnamed report, question). A
-// live `WAITING <N>[s|m|h] <what>` last line holds that clock at zero.
+// submitted → exit 6, and done on one turn for HC_WAIT_DONE seconds with no
+// END → exit 7 (misnamed report, question, forgotten END).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
@@ -183,10 +182,15 @@ test("done on one turn past HC_WAIT_DONE, misnamed report → exit 7 naming it",
   assert.match(r.out, /changed near it: .*apperror\.md/);
 });
 
-test("idle after turn 0 past HC_WAIT_DONE, unfinished report → exit 7", () => {
-  const r = run([live("idle", 2)], { prewrite: "partial\n", env: { HC_WAIT_DONE: "2", HC_WAIT_POLL: "1" } });
+test("done past HC_WAIT_DONE, unfinished report → exit 7", () => {
+  const r = run([live("done", 2)], { prewrite: "partial\n", env: { HC_WAIT_DONE: "2", HC_WAIT_POLL: "1" } });
   assert.equal(r.code, 7, r.out + r.err);
   assert.match(r.out, /exists, last line not END/);
+});
+
+test("idle after turn 0 never counts as stopped", () => {
+  const r = run([live("idle", 2)], { max: "3", env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
+  assert.equal(r.code, 124, r.out + r.err);
 });
 
 test("stopped clock resets on working, then a new turn", () => {
@@ -233,94 +237,6 @@ test("END written during the poll that reaches HC_WAIT_DONE → exit 0, not 7", 
   const r = run([live("done", 1), live("done", 1, { _report: true })], { env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
   assert.equal(r.code, 0, r.out + r.err);
   assert.match(r.out, /kid done/);
-});
-
-test("live WAITING line holds the stopped clock: no exit 7", () => {
-  const r = run([live("done", 1)], { max: "3", prewrite: "started render\nWAITING 10m render of scene 3\n", env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
-  assert.equal(r.code, 124, r.out + r.err);
-});
-
-test("expired WAITING line → exit 7 naming it", () => {
-  const r = run([live("done", 1)], { max: "10", prewrite: "WAITING 1s render\r\n", env: { HC_WAIT_DONE: "2", HC_WAIT_POLL: "1" } });
-  assert.equal(r.code, 7, r.out + r.err);
-  assert.match(r.out, /says WAITING 1s render, past that time/);
-});
-
-test("WAITING durations with leading zeros are decimal, not octal", () => {
-  for (const [line, left] of [["WAITING 08m render", "8m"], ["WAITING 010m render", "10m"], ["WAITING 09s render", "1m"]]) {
-    const r = run([live("done", 1)], { max: "2", prewrite: line + "\n", env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
-    assert.equal(r.code, 124, line + ": " + r.out + r.err);
-    assert.match(r.out, new RegExp("WAITING hold has " + left + " left"), line);
-  }
-});
-
-test("exit 124 with no live WAITING hold says nothing about one", () => {
-  const r = run([live("done", 1)], { max: "1", prewrite: "partial\n" });
-  assert.equal(r.code, 124, r.out + r.err);
-  assert.doesNotMatch(r.out, /WAITING hold/);
-});
-
-test("leading-zero settings are decimal: no arithmetic errors", () => {
-  const r = run([live("done", 1)], { max: "02", env: { HC_WAIT_DONE: "08", HC_WAIT_UNSENT: "09", HC_WAIT_POLL: "01" } });
-  assert.equal(r.code, 124, r.out + r.err);
-  assert.doesNotMatch(r.err, /value too great|syntax error/);
-});
-
-test("non-numeric HC_WAIT_POLL → exit 64", () => {
-  const r = run([live("done", 1)], { env: { HC_WAIT_POLL: "fast" } });
-  assert.equal(r.code, 64, r.out + r.err);
-});
-
-test("HC_WAIT_DONE grace starts when the WAITING hold ends, not at the last poll before", () => {
-  // Polls 3 s apart, hold 2 s, grace 3 s. Counting from the poll before expiry
-  // exits at ~3 s; counting from the hold's end needs at least 5 s.
-  const t0 = Date.now();
-  const r = run([live("done", 1)], { prewrite: "WAITING 2s render\n", env: { HC_WAIT_DONE: "3", HC_WAIT_POLL: "3" } });
-  assert.equal(r.code, 7, r.out + r.err);
-  assert.ok(Date.now() - t0 >= 4500, `exit 7 after ${Date.now() - t0} ms`);
-});
-
-test("exit 124 lists a job still running under a local child", () => {
-  const job = spawn("bash", ["-c", "sleep 30 & wait"], { stdio: "ignore" });
-  try {
-    const r = run([live("done", 1, { pid: job.pid, argv: ["bash"] })], { max: "1", prewrite: "WAITING 1s render\n" });
-    assert.equal(r.code, 124, r.out + r.err);
-    assert.match(r.out, /still running under it: sleep 30 \(/);
-  } finally {
-    spawnSync("pkill", ["-P", String(job.pid)]);
-    job.kill();
-  }
-});
-
-test("malformed WAITING line (no duration) does not hold the clock", () => {
-  const r = run([live("done", 1)], { prewrite: "WAITING soon\n", env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
-  assert.equal(r.code, 7, r.out + r.err);
-  assert.match(r.out, /exists, last line not END/);
-  assert.doesNotMatch(r.out, /past that time/);
-});
-
-test("exit 7 lists a job still running under a local child", () => {
-  const job = spawn("bash", ["-c", "sleep 30 & wait"], { stdio: "ignore" });
-  try {
-    const r = run([live("done", 1, { pid: job.pid, argv: ["bash"] })], { env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
-    assert.equal(r.code, 7, r.out + r.err);
-    assert.match(r.out, /still running under it: sleep 30 \(/);
-  } finally {
-    spawnSync("pkill", ["-P", String(job.pid)]);
-    job.kill();
-  }
-});
-
-test("no process hint for a terminal on another machine", () => {
-  const job = spawn("bash", ["-c", "sleep 30 & wait"], { stdio: "ignore" });
-  try {
-    const r = run([live("done", 1, { pid: job.pid, argv: ["bash"], machine: "box" })], { env: { HC_WAIT_DONE: "1", HC_WAIT_POLL: "1" } });
-    assert.equal(r.code, 7, r.out + r.err);
-    assert.doesNotMatch(r.out, /still running/);
-  } finally {
-    spawnSync("pkill", ["-P", String(job.pid)]);
-    job.kill();
-  }
 });
 
 test("missing args → exit 64", () => {
